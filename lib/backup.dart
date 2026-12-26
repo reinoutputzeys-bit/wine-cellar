@@ -199,6 +199,105 @@ class Backup {
     return true;
   }
 
+  /// Adds wines from an import (or backup) file to the wishlist, without
+  /// touching the cellar. Wines already in the cellar or wishlist are skipped;
+  /// a wine in the archive moves to the wishlist with its old notes kept.
+  static Future<bool> importToWishlist(BuildContext context) async {
+    final PlatformFile? picked;
+    try {
+      picked = await FilePicker.pickFile(dialogTitle: 'Choose a wine list to import');
+    } catch (e) {
+      if (context.mounted) _snack(context, 'Could not open the file: $e');
+      return false;
+    }
+    if (picked == null || !context.mounted) return false;
+    final file = picked;
+
+    final result = await _withProgress(context, 'Importing…', () async {
+      final lines = StreamIterator(file
+          .readAsByteStream()
+          .cast<List<int>>()
+          .transform(utf8.decoder)
+          .transform(const LineSplitter()));
+      try {
+        if (!await lines.moveNext()) throw BackupException('This file is empty.');
+        final h = jsonDecode(lines.current);
+        if (h is! Map ||
+            (h['format'] != 'wine-cellar-import' && h['format'] != _format)) {
+          throw BackupException('This is not a wine list file.');
+        }
+        final docs = await getApplicationDocumentsDirectory();
+        final stamp = DateTime.now().millisecondsSinceEpoch;
+        final all = await CellarDb.all();
+        var added = 0, skipped = 0, fromArchive = 0, i = 0;
+        while (await lines.moveNext()) {
+          final line = lines.current.trim();
+          if (line.isEmpty) continue;
+          final row = jsonDecode(line) as Map<String, dynamic>;
+          final b = Bottle.fromMap(Map<String, Object?>.from(row['bottle'] as Map))
+            ..id = null
+            ..uuid = null
+            ..photoId = null
+            ..status = statusWish
+            ..drawer = ''
+            ..quantity = 1;
+          if (all.any((x) =>
+              (x.inCellar || x.status == statusWish) && x.wineKey == b.wineKey)) {
+            skipped++;
+            continue;
+          }
+          final photo = row['photo'];
+          if (photo is String && photo.isNotEmpty) {
+            final path = p.join(docs.path, 'bottle_i${stamp}_$i.jpg');
+            await File(path).writeAsBytes(base64Decode(photo));
+            b.photoPath = path;
+          } else {
+            b.photoPath = null;
+          }
+          i++;
+          final arch = all
+              .where((x) => x.status == statusArchive && x.wineKey == b.wineKey)
+              .toList();
+          if (arch.isNotEmpty) {
+            final old = arch.first;
+            b.absorb(old);
+            b
+              ..id = old.id
+              ..uuid = old.uuid;
+            all.remove(old);
+            fromArchive++;
+          } else {
+            added++;
+          }
+          await CellarDb.save(b);
+          all.add(b);
+        }
+        return (added, skipped, fromArchive);
+      } finally {
+        await lines.cancel();
+      }
+    });
+    if (result == null) return false;
+    final (added, skipped, fromArchive) = result;
+    if (context.mounted) {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Import done'),
+          content: Text([
+            'Added $added wine${added == 1 ? '' : 's'} to the wishlist.',
+            if (fromArchive > 0) '$fromArchive moved from the archive to the wishlist.',
+            if (skipped > 0) '$skipped skipped (already in your cellar or wishlist).',
+          ].join('\n')),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK')),
+          ],
+        ),
+      );
+    }
+    return true;
+  }
+
   static void _snack(BuildContext context, String m) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
   }
