@@ -50,6 +50,21 @@ workflows:
           if '    buildTypes {' not in s or old_cfg not in s:
               sys.exit('Unexpected Gradle file, could not set up signing:\n' + s)
           s = s.replace('    buildTypes {', block, 1).replace(old_cfg, new_cfg)
+          # Skip the release "lint" check: it can crash on plugins (e.g. image_picker)
+          # and is not needed for a personal app.
+          lint_kts = '''    lint {
+                  checkReleaseBuilds = false
+                  abortOnError = false
+              }
+
+              signingConfigs {'''
+          lint_groovy = '''    lint {
+                  checkReleaseBuilds false
+                  abortOnError false
+              }
+
+              signingConfigs {'''
+          s = s.replace('    signingConfigs {', lint_kts if p == kts else lint_groovy, 1)
           open(p, 'w').write(s)
           print('Signing configured in ' + p)
           PY
