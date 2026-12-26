@@ -191,6 +191,20 @@ class _SettingsPageState extends State<SettingsPage> {
                   icon: const Icon(Icons.restore),
                   label: const Text('Restore from backup'),
                 ),
+                const Divider(height: 40),
+                Text('Import wines',
+                    style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 8),
+                const Text(
+                  'Adds wines from a wine list file to your wishlist. Nothing in your '
+                  'cellar is changed, and wines you already have are skipped.',
+                ),
+                const SizedBox(height: 12),
+                FilledButton.tonalIcon(
+                  onPressed: () => Backup.importToWishlist(context),
+                  icon: const Icon(Icons.playlist_add),
+                  label: const Text('Import into wishlist'),
+                ),
               ],
             ),
     );
